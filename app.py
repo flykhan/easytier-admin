@@ -87,16 +87,44 @@ LOG_LINES = 100
 
 ACL_CHAIN_NAME = "block_list"
 
-# EasyTier stun UdpNatType 枚举（0..6）
-UDP_NAT_TYPES = {
-    0: "Unknown",
-    1: "Blocked",
-    2: "OpenInternet",
-    3: "EndpointIndependent",
-    4: "EndpointAddressPortDependent",
-    5: "PortRestricted",
-    6: "Symmetric",
-}
+# EasyTier NatType 枚举完整定义，来源 easytier-proto/proto/common.proto（v2.6.4，共 10 个值）：
+#   Unknown=0 OpenInternet=1 NoPAT=2 FullCone=3 Restricted=4 PortRestricted=5
+#   Symmetric=6 SymUdpFirewall=7 SymmetricEasyInc=8 SymmetricEasyDec=9
+# 注意不同接口给的形态不一样：`-o json node` 的 stun_info.udp_nat_type 是下标数字，
+# 而 `easytier-cli peer` 的 nat_type 是枚举名（Rust Debug 名，proto 里的 NoPAT 会打成
+# NoPat），所以两种形态都要能归一化，前端才能做中英对照。
+UDP_NAT_TYPES = [
+    "Unknown",
+    "OpenInternet",
+    "NoPAT",
+    "FullCone",
+    "Restricted",
+    "PortRestricted",
+    "Symmetric",
+    "SymUdpFirewall",
+    "SymmetricEasyInc",
+    "SymmetricEasyDec",
+]
+
+
+def normalize_nat_type(value):
+    """把 NAT 类型统一成 EasyTier 的枚举名（字符串）。
+
+    入参可能是数字下标（stun_info.udp_nat_type）、枚举名（peer.nat_type，Rust Debug
+    名）或者已经归一化过的字符串。认不出来的原样返回，交给前端显示。
+    """
+    if value is None or isinstance(value, bool):
+        return "Unknown"
+    if isinstance(value, int):
+        return UDP_NAT_TYPES[value] if 0 <= value < len(UDP_NAT_TYPES) else "Unknown"
+    text = str(value).strip()
+    if not text:
+        return "Unknown"
+    key = re.sub(r"[^0-9A-Za-z]", "", text).lower()
+    for name in UDP_NAT_TYPES:
+        if name.lower() == key:
+            return name
+    return text
 
 # EasyTier cost 取值 -> i18n key
 COST_KEYS = {
@@ -472,7 +500,8 @@ def collect_node_info(node, peers):
             public_ipv6 = addr
             break
 
-    udp_nat_type = stun.get("udp_nat_type")
+    # stun_info 里给的是下标数字，先归一化成枚举名，前端再按语言翻译
+    udp_nat_type = normalize_nat_type(stun.get("udp_nat_type"))
     # 优先用 peer 列表里自己的 nat_type 字符串（和 CLI 表格一致）
     nat_text = None
     for peer in peers or []:
@@ -480,7 +509,7 @@ def collect_node_info(node, peers):
             nat_text = peer.get("nat_type")
             break
     if not nat_text:
-        nat_text = UDP_NAT_TYPES.get(udp_nat_type, "Unknown(%s)" % udp_nat_type)
+        nat_text = udp_nat_type
 
     interface_ipv4 = []
     for item in ip_list.get("interface_ipv4s") or []:
@@ -1018,6 +1047,46 @@ footer { color: var(--muted); font-size: 12px; text-align: center; margin-top: 2
   color: #ffd9a3; padding: 10px 14px; border-radius: 10px; margin: 0 0 14px; font-size: 13px;
 }
 .warn-banner b { color: #ffe9c9; }
+.nat-cell { white-space: nowrap; }
+.nat-raw {
+  color: var(--muted); font-size: 11.5px;
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+}
+details.nat-help {
+  margin: 14px 0 0; padding: 10px 14px; border-radius: 10px;
+  background: var(--panel-2); border: 1px solid var(--line);
+}
+details.nat-help summary {
+  cursor: pointer; color: var(--accent); font-size: 13px; user-select: none;
+  font-weight: 600; letter-spacing: .3px;
+}
+details.nat-help[open] summary { margin-bottom: 10px; }
+.nat-help-body { font-size: 13px; }
+.nat-help-body h3 {
+  font-size: 13px; margin: 16px 0 6px; color: var(--accent);
+  font-weight: 600; letter-spacing: .3px;
+}
+.nat-help-body p { margin: 6px 0; color: #c3cde0; }
+.nat-help-body ul { margin: 6px 0; padding-left: 20px; color: #c3cde0; }
+.nat-help-body li { margin: 4px 0; }
+table.nat-table {
+  border: 1px solid var(--line); border-radius: 10px; overflow: hidden;
+}
+table.nat-table th, table.nat-table td {
+  padding: 7px 10px; text-align: left; vertical-align: top; font-size: 12.5px;
+}
+table.nat-table thead th {
+  background: #0b101a; color: var(--muted); font-weight: 600;
+  border-bottom: 1px solid var(--line); white-space: nowrap;
+}
+table.nat-table tbody tr + tr td { border-top: 1px solid var(--line); }
+table.nat-table td.raw { white-space: nowrap; }
+table.nat-table td.inbound { white-space: nowrap; font-weight: 600; }
+.nat-zh { color: var(--text); }
+.nat-yes { color: #7df0bd; }
+.nat-maybe { color: #ffd9a3; }
+.nat-no { color: #ff97a5; }
+.nat-unk { color: var(--muted); }
 form.acct { display: grid; gap: 10px; max-width: 520px; }
 form.acct label { color: var(--muted); font-size: 12.5px; }
 form.acct input {
@@ -1093,6 +1162,95 @@ form.acct input:focus { outline: none; border-color: var(--accent); }
         <tbody><tr><td class="empty" colspan="12">加载中…</td></tr></tbody>
       </table>
     </div>
+
+    <details class="nat-help" id="nat-help-box">
+      <summary data-i18n="nat_help_title">NAT 类型说明（点开看区别）</summary>
+      <div class="nat-help-body">
+        <p data-i18n="nat_help_intro">NAT（网络地址转换）让内网机器能上网，代价是「出站容易、入站难」：内网主动发出去的包会被路由器记下一条映射，外部主动发进来的包没有对应映射，直接被丢掉。EasyTier 能不能打洞直连，取决于两端 NAT 的类型。</p>
+
+        <h3 data-i18n="nat_help_what_title">NAT 是什么，为什么影响联机</h3>
+        <p data-i18n="nat_help_what">家用宽带、手机热点、云服务器安全组背后几乎都有 NAT。两台设备想直接通信，必须让「对方发过来的包」能找到自己：要么有公网 IP，要么路由器愿意为这次连接临时开一个洞（打洞 / hole punching）。NAT 越「对称」，洞越难开。</p>
+
+        <h3 data-i18n="nat_help_table_title">NAT 类型一览</h3>
+        <div style="overflow:auto">
+          <table class="nat-table">
+            <thead><tr>
+              <th data-i18n="nat_help_col_type">类型</th>
+              <th data-i18n="nat_help_col_inbound">别人能主动连你吗</th>
+              <th data-i18n="nat_help_col_note">说明</th>
+            </tr></thead>
+            <tbody>
+              <tr>
+                <td class="raw"><span class="mono">Unknown</span><br><span class="nat-zh" data-i18n="nat_type_unknown" data-nat-dup="1">未知</span></td>
+                <td class="inbound nat-unk" data-i18n="nat_in_unknown">不确定</td>
+                <td data-i18n="nat_note_unknown">探测不到 NAT 信息：可用的 STUN 服务器不足 2 个，或 UDP 被防火墙拦了。此时无法判断能否打洞，通常只能走中继。</td>
+              </tr>
+              <tr>
+                <td class="raw"><span class="mono">OpenInternet</span><br><span class="nat-zh" data-i18n="nat_type_openinternet" data-nat-dup="1">公网直连</span></td>
+                <td class="inbound nat-yes" data-i18n="nat_in_openinternet">能</td>
+                <td data-i18n="nat_note_openinternet">有独立公网 IP，没有 NAT。谁都能直接连进来，打洞必然成功。</td>
+              </tr>
+              <tr>
+                <td class="raw"><span class="mono">NoPAT</span><br><span class="nat-zh" data-i18n="nat_type_nopat" data-nat-dup="1">无端口转换</span></td>
+                <td class="inbound nat-yes" data-i18n="nat_in_nopat">能（端口不变）</td>
+                <td data-i18n="nat_note_nopat">有 NAT 但只做 IP 转换、不改端口（常见于企业网关）。外部端口固定，打洞容易。</td>
+              </tr>
+              <tr>
+                <td class="raw"><span class="mono">FullCone</span><br><span class="nat-zh" data-i18n="nat_type_fullcone" data-nat-dup="1">完全锥形</span></td>
+                <td class="inbound nat-yes" data-i18n="nat_in_fullcone">能（任何人）</td>
+                <td data-i18n="nat_note_fullcone">内网主机一旦向某个地址发过包，任何外部主机都能用这个映射地址连回来。打洞最容易成功。</td>
+              </tr>
+              <tr>
+                <td class="raw"><span class="mono">Restricted</span><br><span class="nat-zh" data-i18n="nat_type_restricted" data-nat-dup="1">受限锥形（IP 受限）</span></td>
+                <td class="inbound nat-maybe" data-i18n="nat_in_restricted">仅同 IP</td>
+                <td data-i18n="nat_note_restricted">只有内网主机曾经发包过去的那个外部 IP 能连回来（端口不限）。</td>
+              </tr>
+              <tr>
+                <td class="raw"><span class="mono">PortRestricted</span><br><span class="nat-zh" data-i18n="nat_type_portrestricted" data-nat-dup="1">端口受限锥形</span></td>
+                <td class="inbound nat-maybe" data-i18n="nat_in_portrestricted">仅同 IP:端口</td>
+                <td data-i18n="nat_note_portrestricted">只有内网主机曾经发包过去的那个 IP+端口能连回来。有公网 IP 的 VPS 常见这种。</td>
+              </tr>
+              <tr>
+                <td class="raw"><span class="mono">Symmetric</span><br><span class="nat-zh" data-i18n="nat_type_symmetric" data-nat-dup="1">对称型</span></td>
+                <td class="inbound nat-no" data-i18n="nat_in_symmetric">不能</td>
+                <td data-i18n="nat_note_symmetric">每换一个目标地址就分配一个新的外部端口。为联系协调服务器产生的映射，和对方要连过来的那个不是同一个，打洞基本无效。</td>
+              </tr>
+              <tr>
+                <td class="raw"><span class="mono">SymUdpFirewall</span><br><span class="nat-zh" data-i18n="nat_type_symudpfirewall" data-nat-dup="1">对称型（UDP 防火墙）</span></td>
+                <td class="inbound nat-no" data-i18n="nat_in_symudpfirewall">不能</td>
+                <td data-i18n="nat_note_symudpfirewall">检测到 UDP 出站被特殊处理，端口行为类似对称型。EasyTier 按硬对称处理。</td>
+              </tr>
+              <tr>
+                <td class="raw"><span class="mono">SymmetricEasyInc</span><br><span class="nat-zh" data-i18n="nat_type_symmetriceasyinc" data-nat-dup="1">对称型（端口递增）</span></td>
+                <td class="inbound nat-no" data-i18n="nat_in_symmetriceasyinc">不能（可猜端口）</td>
+                <td data-i18n="nat_note_symmetriceasyinc">EasyTier 自己细分的对称型：外部端口虽随目标变化，但总是递增且增量小于 100。打洞时可以「猜下一个端口」，两端都是这种类型时有机会直连。</td>
+              </tr>
+              <tr>
+                <td class="raw"><span class="mono">SymmetricEasyDec</span><br><span class="nat-zh" data-i18n="nat_type_symmetriceasydec" data-nat-dup="1">对称型（端口递减）</span></td>
+                <td class="inbound nat-no" data-i18n="nat_in_symmetriceasydec">不能（可猜端口）</td>
+                <td data-i18n="nat_note_symmetriceasydec">同上，但外部端口是递减的（新映射比已见的最大端口小不到 100）。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3 data-i18n="nat_help_punch_title">打洞为什么对对称型无效</h3>
+        <p data-i18n="nat_help_punch_body">打洞的原理是「双方同时向对方发包，把对方的映射端口打通」。前提是：A 为了联系协调服务器（或 B）而产生的映射，和 B 要连过来时用到的映射，必须是同一个。锥形 NAT 满足这个前提；对称型不满足——A 每换一个目标就换一个外部端口，于是 A 告诉 B 的端口，和 B 真正要连的那个端口对不上。</p>
+
+        <h3 data-i18n="nat_help_matrix_title">谁能和谁能直连</h3>
+        <p data-i18n="nat_help_matrix_body">EasyTier 的判定（源码 easytier-core/src/connectivity/hole_punch/udp/common.rs）：锥形 ↔ 锥形 可以直连；硬对称 → 锥形 可以（由对称型一侧主动打）；锥形 → 硬对称 不行；硬对称 ↔ 硬对称 不行；两端都是「端口可猜」的对称型时，Peer ID 较小的一侧主动猜端口，有机会直连。</p>
+
+        <h3 data-i18n="nat_help_meaning_title">这对本页面意味着什么</h3>
+        <ul>
+          <li data-i18n="nat_help_meaning_relay">两端都是对称型（或一端硬对称）时，它们之间只能走中继（relay）。中继要经过本节点转发，延迟 = 两段之和 + 中继开销，页面上 Cost 会显示 relay(n)。</li>
+          <li data-i18n="nat_help_meaning_acl">本页面的「拉黑」只拦经过本节点的流量，p2p 直连拦不住——上面的警告横幅已经说过，这里只是互相印证：NAT 越宽松，两端越容易打成直连，拉黑就越难拦住它们。</li>
+        </ul>
+
+        <h3 data-i18n="nat_help_data_title">实测数据（会随网络变化）</h3>
+        <p data-i18n="nat_help_data">实测（会随网络变化）：本机是 PortRestricted，有公网 IP，谁都能连它；node-b 和 node-c 在不同网络下会在 Symmetric 和 SymmetricEasyInc 之间切换（手机热点通常是 Symmetric）。当两端都是对称型、打不通洞时，页面上 node-b ↔ node-c 显示 relay(2)，延迟约 368–369ms。</p>
+      </div>
+    </details>
+
     <p class="hint" data-i18n="hint_block">拉黑会给对端虚拟 IP 加一条 ACL 拒绝规则并重启 easytier（重启期间 VPN 短暂断开）。ACL 只拦截经过本节点的流量；已打成 p2p 直连的对端之间不受影响。</p>
   </section>
 
@@ -1200,6 +1358,53 @@ form.acct input:focus { outline: none; border-color: var(--accent); }
       col_version: "版本",
       col_peerid: "Peer ID",
       col_actions: "操作",
+      nat_type_unknown: "未知",
+      nat_type_openinternet: "公网直连",
+      nat_type_nopat: "无端口转换",
+      nat_type_fullcone: "完全锥形",
+      nat_type_restricted: "受限锥形（IP 受限）",
+      nat_type_portrestricted: "端口受限锥形",
+      nat_type_symmetric: "对称型",
+      nat_type_symudpfirewall: "对称型（UDP 防火墙）",
+      nat_type_symmetriceasyinc: "对称型（端口递增）",
+      nat_type_symmetriceasydec: "对称型（端口递减）",
+      nat_in_unknown: "不确定",
+      nat_in_openinternet: "能",
+      nat_in_nopat: "能（端口不变）",
+      nat_in_fullcone: "能（任何人）",
+      nat_in_restricted: "仅同 IP",
+      nat_in_portrestricted: "仅同 IP:端口",
+      nat_in_symmetric: "不能",
+      nat_in_symudpfirewall: "不能",
+      nat_in_symmetriceasyinc: "不能（可猜端口）",
+      nat_in_symmetriceasydec: "不能（可猜端口）",
+      nat_note_unknown: "探测不到 NAT 信息：可用的 STUN 服务器不足 2 个，或 UDP 被防火墙拦了。此时无法判断能否打洞，通常只能走中继。",
+      nat_note_openinternet: "有独立公网 IP，没有 NAT。谁都能直接连进来，打洞必然成功。",
+      nat_note_nopat: "有 NAT 但只做 IP 转换、不改端口（常见于企业网关）。外部端口固定，打洞容易。",
+      nat_note_fullcone: "内网主机一旦向某个地址发过包，任何外部主机都能用这个映射地址连回来。打洞最容易成功。",
+      nat_note_restricted: "只有内网主机曾经发包过去的那个外部 IP 能连回来（端口不限）。",
+      nat_note_portrestricted: "只有内网主机曾经发包过去的那个 IP+端口能连回来。有公网 IP 的 VPS 常见这种。",
+      nat_note_symmetric: "每换一个目标地址就分配一个新的外部端口。为联系协调服务器产生的映射，和对方要连过来的那个不是同一个，打洞基本无效。",
+      nat_note_symudpfirewall: "检测到 UDP 出站被特殊处理，端口行为类似对称型。EasyTier 按硬对称处理。",
+      nat_note_symmetriceasyinc: "EasyTier 自己细分的对称型：外部端口虽随目标变化，但总是递增且增量小于 100。打洞时可以「猜下一个端口」，两端都是这种类型时有机会直连。",
+      nat_note_symmetriceasydec: "同上，但外部端口是递减的（新映射比已见的最大端口小不到 100）。",
+      nat_help_title: "NAT 类型说明（点开看区别）",
+      nat_help_intro: "NAT（网络地址转换）让内网机器能上网，代价是「出站容易、入站难」：内网主动发出去的包会被路由器记下一条映射，外部主动发进来的包没有对应映射，直接被丢掉。EasyTier 能不能打洞直连，取决于两端 NAT 的类型。",
+      nat_help_what_title: "NAT 是什么，为什么影响联机",
+      nat_help_what: "家用宽带、手机热点、云服务器安全组背后几乎都有 NAT。两台设备想直接通信，必须让「对方发过来的包」能找到自己：要么有公网 IP，要么路由器愿意为这次连接临时开一个洞（打洞 / hole punching）。NAT 越「对称」，洞越难开。",
+      nat_help_table_title: "NAT 类型一览",
+      nat_help_col_type: "类型",
+      nat_help_col_inbound: "别人能主动连你吗",
+      nat_help_col_note: "说明",
+      nat_help_punch_title: "打洞为什么对对称型无效",
+      nat_help_punch_body: "打洞的原理是「双方同时向对方发包，把对方的映射端口打通」。前提是：A 为了联系协调服务器（或 B）而产生的映射，和 B 要连过来时用到的映射，必须是同一个。锥形 NAT 满足这个前提；对称型不满足——A 每换一个目标就换一个外部端口，于是 A 告诉 B 的端口，和 B 真正要连的那个端口对不上。",
+      nat_help_matrix_title: "谁能和谁能直连",
+      nat_help_matrix_body: "EasyTier 的判定（源码 easytier-core/src/connectivity/hole_punch/udp/common.rs）：锥形 ↔ 锥形 可以直连；硬对称 → 锥形 可以（由对称型一侧主动打）；锥形 → 硬对称 不行；硬对称 ↔ 硬对称 不行；两端都是「端口可猜」的对称型时，Peer ID 较小的一侧主动猜端口，有机会直连。",
+      nat_help_meaning_title: "这对本页面意味着什么",
+      nat_help_meaning_relay: "两端都是对称型（或一端硬对称）时，它们之间只能走中继（relay）。中继要经过本节点转发，延迟 = 两段之和 + 中继开销，页面上 Cost 会显示 relay(n)。",
+      nat_help_meaning_acl: "本页面的「拉黑」只拦经过本节点的流量，p2p 直连拦不住——上面的警告横幅已经说过，这里只是互相印证：NAT 越宽松，两端越容易打成直连，拉黑就越难拦住它们。",
+      nat_help_data_title: "实测数据（会随网络变化）",
+      nat_help_data: "实测（会随网络变化）：本机是 PortRestricted，有公网 IP，谁都能连它；node-b 和 node-c 在不同网络下会在 Symmetric 和 SymmetricEasyInc 之间切换（手机热点通常是 Symmetric）。当两端都是对称型、打不通洞时，页面上 node-b ↔ node-c 显示 relay(2)，延迟约 368–369ms。",
       cost_local: "本机",
       cost_p2p: "p2p 直连",
       cost_relay: "中继",
@@ -1301,6 +1506,53 @@ form.acct input:focus { outline: none; border-color: var(--accent); }
       col_version: "Version",
       col_peerid: "Peer ID",
       col_actions: "Actions",
+      nat_type_unknown: "Unknown",
+      nat_type_openinternet: "OpenInternet",
+      nat_type_nopat: "NoPAT",
+      nat_type_fullcone: "FullCone",
+      nat_type_restricted: "Restricted",
+      nat_type_portrestricted: "PortRestricted",
+      nat_type_symmetric: "Symmetric",
+      nat_type_symudpfirewall: "SymUdpFirewall",
+      nat_type_symmetriceasyinc: "SymmetricEasyInc",
+      nat_type_symmetriceasydec: "SymmetricEasyDec",
+      nat_in_unknown: "Unknown",
+      nat_in_openinternet: "Yes",
+      nat_in_nopat: "Yes (port preserved)",
+      nat_in_fullcone: "Yes (anyone)",
+      nat_in_restricted: "Same IP only",
+      nat_in_portrestricted: "Same IP:port only",
+      nat_in_symmetric: "No",
+      nat_in_symudpfirewall: "No",
+      nat_in_symmetriceasyinc: "No (port guessable)",
+      nat_in_symmetriceasydec: "No (port guessable)",
+      nat_note_unknown: "NAT type could not be detected: fewer than two usable STUN servers, or UDP blocked. Hole punching cannot be predicted; relay is the usual fallback.",
+      nat_note_openinternet: "A dedicated public IP, no NAT. Anyone can connect in directly; punching always succeeds.",
+      nat_note_nopat: "NAT that rewrites only the IP, not the port (common on enterprise gateways). The external port stays fixed, so punching is easy.",
+      nat_note_fullcone: "Once the internal host sends to an address, any external host can come back through that mapping. Punching succeeds most easily.",
+      nat_note_restricted: "Only the external IP the internal host has sent to can come back (any port).",
+      nat_note_portrestricted: "Only the exact IP+port the internal host has sent to can come back. Common on VPSes that own a public IP.",
+      nat_note_symmetric: "Every new destination gets a fresh external port. The mapping created to reach the coordination server is not the one the peer needs to reach you, so punching fails.",
+      nat_note_symudpfirewall: "UDP outbound is treated specially; port behaviour looks symmetric. EasyTier treats it as hard symmetric.",
+      nat_note_symmetriceasyinc: "EasyTier's own refinement: the external port still varies by destination but always increases by less than 100, so punching can guess the next port. Two such peers have a chance of connecting directly.",
+      nat_note_symmetriceasydec: "Same as above, but the external port decreases (the new mapping is less than 100 below the largest seen).",
+      nat_help_title: "NAT types explained (click to expand)",
+      nat_help_intro: "NAT lets machines behind a router get online, at the cost of \"outbound easy, inbound hard\": the router remembers a mapping for packets you send out, but an unsolicited inbound packet has no mapping and is dropped. Whether EasyTier can punch a direct hole depends on both ends' NAT types.",
+      nat_help_what_title: "What NAT is and why it matters",
+      nat_help_what: "Home broadband, phone hotspots and cloud security groups almost all sit behind NAT. For two devices to talk directly, an inbound packet must find its way in: either you own a public IP, or the router agrees to open a temporary hole for this connection (hole punching). The more \"symmetric\" the NAT, the harder the hole.",
+      nat_help_table_title: "NAT types at a glance",
+      nat_help_col_type: "Type",
+      nat_help_col_inbound: "Can others reach you?",
+      nat_help_col_note: "Notes",
+      nat_help_punch_title: "Why hole punching fails on symmetric NAT",
+      nat_help_punch_body: "Hole punching works by having both sides send to each other at the same time, opening each other's mapping. The precondition: the mapping A created to reach the coordination server (or B) must be the same one B needs to reach A. Cone NAT satisfies this; symmetric NAT does not — A gets a different external port for every destination, so the port A tells B is not the port B actually needs.",
+      nat_help_matrix_title: "Who can connect to whom",
+      nat_help_matrix_body: "EasyTier's matrix (easytier-core/src/connectivity/hole_punch/udp/common.rs): cone ↔ cone can connect directly; hard-symmetric → cone works (the symmetric side initiates); cone → hard-symmetric does not; hard ↔ hard does not; when both ends are \"guessable\" symmetric, the peer with the smaller Peer ID guesses ports and they may connect directly.",
+      nat_help_meaning_title: "What this means on this page",
+      nat_help_meaning_relay: "If both ends are symmetric (or one is hard-symmetric), they can only go through a relay. A relay is forwarded by this node, so latency is the sum of both legs plus relay overhead; the Cost column shows relay(n).",
+      nat_help_meaning_acl: "The \"Block\" button on this page only filters traffic transiting this node; p2p direct traffic cannot be blocked. The warning banner above already says this — it is worth repeating: the friendlier the NAT, the more likely two peers go direct, and the harder they are to block.",
+      nat_help_data_title: "Observed on this network (varies)",
+      nat_help_data: "Observed on this network (varies): the local node is PortRestricted with a public IP, so anyone can reach it; node-b and node-c switch between Symmetric and SymmetricEasyInc depending on their network (a phone hotspot is usually Symmetric). When both ends are symmetric and punching fails, node-b ↔ node-c shows relay(2) with about 368–369 ms latency.",
       cost_local: "Local",
       cost_p2p: "p2p direct",
       cost_relay: "Relayed",
@@ -1406,6 +1658,42 @@ form.acct input:focus { outline: none; border-color: var(--accent); }
     }
     return text;
   };
+
+  // --- NAT 类型中英对照 ---------------------------------------------------
+  // 枚举来源：easytier-proto/proto/common.proto（EasyTier 2.6.4，共 10 个值）。
+  // 后端已经把数字下标归一化成枚举名，这里只负责「枚举名 -> 当前语言的叫法」。
+  var NAT_KEYS = ["unknown", "openinternet", "nopat", "fullcone", "restricted",
+    "portrestricted", "symmetric", "symudpfirewall", "symmetriceasyinc", "symmetriceasydec"];
+
+  function natKey(raw) {
+    var text = String(raw === null || raw === undefined ? "" : raw);
+    var flat = text.replace(/[^0-9A-Za-z]/g, "").toLowerCase();
+    for (var i = 0; i < NAT_KEYS.length; i++) {
+      if (NAT_KEYS[i] === flat) return NAT_KEYS[i];
+    }
+    return "";
+  }
+
+  // NAT 单元格：中文模式显示中文叫法 + 灰色英文原名，英文模式显示英文原名。
+  // title 里带上完整说明，鼠标悬停就能看到备注。
+  function natCell(raw) {
+    var text = String(raw === null || raw === undefined ? "" : raw).trim();
+    if (!text) return '<span class="empty">-</span>';
+    var key = natKey(text);
+    if (!key) return esc(text);
+    var label = t("nat_type_" + key);
+    var note = t("nat_note_" + key);
+    // 中文模式把英文原名和中文叫法都写进 tooltip；英文模式两者一样，只留一份
+    var title = (lang === "zh")
+      ? (text + " — " + label + (note ? "：" + note : ""))
+      : (text + (note ? "：" + note : ""));
+    if (lang === "zh") {
+      return '<span class="nat-cell" title="' + esc(title) + '">' + esc(label) +
+        ' <span class="nat-raw">' + esc(text) + "</span></span>";
+    }
+    return '<span class="nat-cell mono" title="' + esc(title) + '">' + esc(text) + "</span>";
+  }
+
   var humanBytes = function (value) {
     var num = parseFloat(value);
     if (isNaN(num)) return "-";
@@ -1455,6 +1743,11 @@ form.acct input:focus { outline: none; border-color: var(--accent); }
       var text = t(key);
       if (text && text !== key) nodes[i].textContent = text;
     }
+    // NAT 说明表的「类型」列：英文模式下中文叫法和英文原名重复，隐藏中文那一行
+    var dups = document.querySelectorAll("[data-nat-dup]");
+    for (var j = 0; j < dups.length; j++) {
+      dups[j].style.display = (lang === "zh") ? "" : "none";
+    }
     el("lang-select").value = lang;
   }
 
@@ -1473,7 +1766,7 @@ form.acct input:focus { outline: none; border-color: var(--accent); }
       [t("node_peerid"), node.peer_id],
       [t("node_pub4"), node.public_ipv4],
       [t("node_pub6"), node.public_ipv6],
-      [t("node_stun"), node.nat_type_text + (node.udp_nat_type !== null && node.udp_nat_type !== undefined ? ' <span class="tag">' + esc(node.udp_nat_type) + "</span>" : "")],
+      [t("node_stun"), natCell(node.nat_type_text || node.udp_nat_type)],
       [t("node_if"), chips(node.interface_ipv4)],
       [t("node_inst"), '<span class="mono">' + esc(node.instance_id) + "</span>"],
       [t("node_net"), esc(node.network_name) + " / " + esc(node.private_mode)],
@@ -1527,7 +1820,7 @@ form.acct input:focus { outline: none; border-color: var(--accent); }
         '<td class="mono">' + humanBytes(p.rx_bytes || p.rx) + "</td>" +
         '<td class="mono">' + humanBytes(p.tx_bytes || p.tx) + "</td>" +
         '<td class="mono">' + esc(p.tunnel) + "</td>" +
-        "<td>" + esc(p.nat) + "</td>" +
+        "<td>" + natCell(p.nat) + "</td>" +
         '<td class="mono">' + esc(p.version) + "</td>" +
         '<td class="mono">' + esc(p.id) + "</td>" +
         "<td>" + (blocked ? '<span class="tag blocked">' + t("tag_blocked") + "</span> " : "") + actionBtn + "</td>" +
@@ -1786,7 +2079,7 @@ form.acct input:focus { outline: none; border-color: var(--accent); }
   applyI18n();
   // 支持 #settings / #peers / #logs 直接展开对应折叠区块（便于分享与截图）
   (function openHashTarget() {
-    var map = { settings: "settings-box", logs: "logs-box" };
+    var map = { settings: "settings-box", logs: "logs-box", "nat-help": "nat-help-box" };
     var key = (location.hash || "").replace("#", "");
     var id = map[key];
     if (id && el(id)) el(id).open = true;

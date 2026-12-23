@@ -1,0 +1,18 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# 口令与数据文件：绝对不要提交
+.htpasswd
+*.htpasswd
+*.db
+*.sqlite3
+.blacklist.json
+
+# 编辑器 / 系统垃圾
+.idea/
+.vscode/
+*.swp
+.DS_Store

@@ -1,0 +1,41 @@
+# =============================================================================
+# systemd unit 模板 —— EasyTier 管理页
+# =============================================================================
+# 用法：
+#   1. 把 app.py / set-password.py 放到 /opt/easytier-admin/（或你改成本文件里的路径）
+#   2. 改下面的 WorkingDirectory 与 ExecStart 路径
+#   3. 复制成 /etc/systemd/system/easytier-admin.service
+#   4. systemctl daemon-reload && systemctl enable --now easytier-admin
+#
+# 非 root 运行也可以：app.py 会自动尝试 `sudo -n systemctl ...` / `sudo -n easytier-cli ...`，
+# 前提是在 /etc/sudoers.d/ 里给该用户放行这两条命令（NOPASSWD 免密），例如：
+#   your-user ALL=(root) NOPASSWD: /usr/bin/systemctl is-active easytier, /usr/bin/systemctl show easytier, /usr/bin/systemctl restart easytier, /usr/local/bin/easytier-cli
+# 用 root 跑最省事，但权限最大，按需选择。
+# =============================================================================
+[Unit]
+Description=EasyTier shared node admin page
+After=network-online.target easytier.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+# <<< 改成你的实际路径与解释器
+ExecStart=/usr/bin/python3 /opt/easytier-admin/app.py
+Restart=always
+RestartSec=3
+User=root
+WorkingDirectory=/opt/easytier-admin
+
+# --- 可选：通过环境变量覆盖默认配置（不写就用 app.py 里的默认值）-------------
+# Environment=ET_ADMIN_HOST=127.0.0.1
+# Environment=ET_ADMIN_PORT=11800
+# Environment=ET_ADMIN_PASSWD_FILE=/opt/easytier-admin/.htpasswd
+# Environment=ET_SERVICE_NAME=easytier
+# Environment=ET_CONFIG_FILE=/etc/easytier/easytier.toml
+# Environment=ET_SYSTEMD_UNIT=/etc/systemd/system/easytier.service
+
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

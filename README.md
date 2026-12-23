@@ -4,15 +4,23 @@
 
 ## 截图
 
-截图见下（**待补**）。
+下面的图都是本地实例跑出来的。节点名、IP、Peer ID 全部是文档用示例数据
+（`203.0.113.x` 属于 RFC 5737 文档地址段，`2001:db8::/32` 属于 RFC 3849 文档地址段），
+不对应任何真实机器。
 
-把页面截图放到 [`docs/screenshot.png`](docs/screenshot.png) 就会显示在这里：
-访问 `https://你的域名/admin` 截一张全页图（建议再留一张英文版 `?lang=en`），
-两张都放进来也行，文件名自己改成 `docs/screenshot-zh.png` / `docs/screenshot-en.png`。
+**中文**
 
-<!-- 放好截图后，把下面这行取消注释：
-![管理页截图](docs/screenshot.png)
--->
+![中文主页：本节点信息 + 对端列表 + 黑名单 + 密钥管理](docs/screenshot-zh.png)
+
+**English**
+
+![English dashboard](docs/screenshot-en.png)
+
+**账号设置**（页面底部可折叠区块，也可以直接用 `#settings` 锚点展开）
+
+![账号设置（中文）](docs/screenshot-settings-zh.png)
+
+![Account settings (English)](docs/screenshot-settings-en.png)
 
 ---
 
